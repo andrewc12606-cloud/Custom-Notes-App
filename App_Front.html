@@ -1,0 +1,421 @@
+<!doctype html>
+<html>
+    <head>
+        <link rel="manifest" href="./manifest.json">
+
+        <meta name="theme-color" content="#ffffff">
+
+        <meta name="viewport"
+            content="width=device-width, initial-scale=1">
+        <link rel="apple-touch-icon"
+            href="./apple-touch-icon.png">
+        <title>Remember When?</title>
+        <center><p id: 'title'>Remember When?</p></center>
+        <script src="./pyodide/pyodide.js"></script>
+        <script type="module" src="AppFront.html">
+            import {
+                initializeDB,
+                saveData,
+                loadData,
+                deleteData
+            } from "./storage.js";
+        </script>
+    </head>
+
+    <body>
+        <style>
+            #listed {
+                display:grid;
+                grid-template-columns: repeat(autofit, minmax(350px, 1fr));
+                gap: 15px;
+                padding: 15px;
+            }
+
+            .searchItem {
+                border: 1px solid #000000;
+                border-radius: 10px;
+                padding: 15px;
+                background-color: #ffffff;
+                display: flex;
+                flex-direction: row;
+                gap: 10px;
+                text-align: center;
+            }
+
+            .searchItem input {
+                border:1px solid #000000;
+                width: 80%;
+                text-align: left;
+                align-items: center
+            }
+
+            .searchItem button {
+                width: 20%;
+                align-items: right;
+            }
+
+            .listItem {
+                border: 1px solid #000000;
+                border-radius: 10px;
+                padding: 15px;
+                background-color: #ffffff;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                text-align: center;
+            }
+
+            .listItem textarea {
+                width: 100%;
+                box-sizing: border-box;
+                resize: none;
+                align-items: center;
+            }
+
+            .listItem button {
+                padding: 8px;
+                cursor: pointer;
+            }
+
+            .innerItem {
+                border: 1px solid #000000;
+                border-radius: 10px;
+                padding: 15px;
+                background-color: #ffffff;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                text-align: center;
+            }
+
+            .innerItem textarea {
+                width: 100%;
+                box-sizing: border-box;
+                resize: none;
+                align-items: center;
+            }
+
+            #listedInput {
+                display: flex;
+                flex-direction: row;
+                justify-content: space-between;
+                gap: 15px;
+                padding: 15px;
+            }
+
+            #listedInputTxt {
+                display: flex;
+                flex-direction: row;
+                justify-content: center;
+                gap: 15px;
+                padding-left: 50px;
+                padding-right: 50px;
+            }
+
+            #listedInputDesc {
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                gap: 5px;
+                padding: 15px;
+            }
+
+            .rightButton {
+                display: flex;
+                flex-direction: row;
+                justify-content: flex-end;
+            }
+
+
+        </style>
+        <input id="back" type="button" value="back" onClick="restart()" hidden>
+        <div class="rightButton"><input id="new" type="button" value="New" onClick="displayInput()" hidden></div>
+        <center><p id="result">Loading...</p></center> <!--Delete this (temp in place to check buttons)-->
+        <div id="listed"></div>
+        <div id='modCodes' hidden>
+            <center><p id = 'errorMessages'></p></center>
+            <center><input id="more" type="button" value="View More Results" onClick="searchResult(1)" hidden></center>
+            <center><input id="moreFavs" type="button" value="View More Results" onClick="getFavs(1)" hidden></center>
+        </div>
+        <div id="listedInput" class="listedInput"></div>
+        <div id="listedInputTxt" class="listedInputTxt"></div>
+        <div id="listedInputDesc" class="listedInputDesc"></div>
+        
+        
+        <script>
+            let depth = 1;
+            let pyodide;
+            async function initialize(){
+                await initializeDB();
+                pyodide = await loadPyodide({indexURL: "./pyodide/"});
+                const response = await fetch("./App_Code.py");
+                const code = await response.text();
+                await pyodide.runPythonAsync(code);
+                await getFavs(0);
+            }
+            async function registerServiceWorker() {
+
+                if ("serviceWorker" in navigator) {
+
+                    try {
+
+                        const registration =
+                        await navigator.serviceWorker.register(
+                        "./service-worker.js"
+                        );
+
+                        console.log(
+                        "Service worker registered:",
+                        registration.scope
+                        );
+
+                    } catch (error) {
+
+                        console.error(
+                        "Service worker failed:",
+                        error
+                        );
+
+                    }
+
+                 }
+
+            }
+
+            let codes = [];
+            let nameList = [];
+            let descList = [];
+            let dateList = [];
+            let locList = [];
+<!--                   Add storage/retrieval then add create notes functionality-->
+            async function displayList(){
+                await getNames();
+                await getDesc();
+                await getLoc();
+                await getDate();
+                let container = document.getElementById("listed");
+                container.innerHTML = '';
+                let sItem = document.createElement("div");
+                sItem.className = 'searchItem';
+                let bar = document.createElement('input');
+                bar.id = 'bar'
+                bar.type = 'text'
+                bar.title = 'Search';
+                bar.placeholder = 'Search';
+                let submit = document.createElement("button");
+                submit.textContent = 'Go';
+                submit.onclick = () => searchResult(0);
+
+                sItem.appendChild(bar);
+                sItem.appendChild(submit);
+                container.appendChild(sItem);
+
+                for(let i = 0; i < nameList.length; i++){
+                    // Create the card
+                    let item = document.createElement("div");
+                    item.className = "listItem";
+
+                    // Create the title
+                    let title = document.createElement("h2");
+                    title.textContent = nameList[i];
+
+                    let date = document.createElement('h5');
+                    date.textContent = dateList[i];
+
+                    // Create the description
+                    let desc = document.createElement("textarea");
+                    desc.value = descList[i];
+                    desc.rows = 4;
+
+                    // Create the button
+                    let button = document.createElement("button");
+                    button.textContent = "View Notes";
+
+                    button.onclick = function() {
+                    showResult(codes[i]);
+                    };
+
+                    // Assemble the card
+                    item.appendChild(title);
+                    item.appendChild(date);
+                    item.appendChild(desc);
+                    item.appendChild(button);
+
+                    // Add the card to the grid
+                    container.appendChild(item);
+                }
+                document.getElementById('modCodes').hidden = false;
+            }
+
+            async function displayInput(){
+                document.getElementById('new').hidden = true;
+                document.getElementById('modCodes').hidden = true;
+                let lst = document.getElementById('listed');
+                lst.innerHTML = '';
+                let container = document.getElementById('listedInput');
+                container.innerHTML= '';
+                let container2 = document.getElementById('listedInputTxt');
+                container2.innerHTML = '';
+                let container3 = document.getElementById('listedInputDesc')
+                let cancel = document.createElement('button');
+                cancel.textContent = 'Cancel';
+                cancel.onclick = restart;
+                let save = document.createElement('button');
+                save.textContent = 'Save';
+                save.onclick = saveNew;
+                let name = document.createElement('input');
+                name.placeholder = 'Name of note'
+                name.id = 'nameInput';
+                let date = document.createElement('input');
+                date.type = 'date';
+                date.title = 'Date';
+                save.id = 'dateInput';
+                let loc = document.createElement('input');
+                loc.placeholder = 'Location or Link'
+                loc.id = 'locInput'
+                let desc = document.createElement('input');
+                desc.type = 'textArea'
+                desc.placeholder = 'Enter description or any notes to be saved'
+                desc.id = 'descInput'
+                container.appendChild(cancel)
+                container.appendChild(save)
+                container2.appendChild(name)
+                container2.appendChild(date)
+                container2.appendChild(loc)
+                container3.appendChild(desc)
+            }
+
+            function showResult(code){
+                depth = 1
+                document.getElementById('modCodes').hidden = true;
+                document.getElementById("back").hidden = false;
+                let innerContainer = document.getElementById('listed');
+                innerContainer.innerHTML = '';
+                let location = codes.indexOf(code);
+                let innerItem = document.createElement("div");
+                innerItem.className = "innerItem";
+                let innerTitle = document.createElement("h1");
+                innerTitle.textContent = nameList[location];
+                let innerLoc = document.createElement('h3');
+                innerLoc.textContent = locList[location];
+                let innerDate = document.createElement('h4');
+                innerDate.textContent = dateList[location];
+                let innerDesc = document.createElement("textarea");
+                innerDesc.value = descList[location];
+                innerDesc.rows = 30;
+                innerItem.appendChild(innerTitle);
+                innerItem.appendChild(innerLoc);
+                innerItem.appendChild(innerDate);
+                innerItem.appendChild(innerDesc);
+                innerContainer.appendChild(innerItem);
+            }
+
+
+            function restart(){
+                document.getElementById('back').hidden = true;
+                document.getElementById('result').innerText = '';
+                document.getElementById('listedInput').innerHTML = '';
+                document.getElementById('listedInputTxt').innerHTML = '';
+                document.getElementById('listedInputDesc').innerHTML = '';
+                document.getElementById('new').hidden = false;
+                displayList();
+            }
+
+            async function getFavs(incDepth){
+                depth += incDepth;
+                let favs = await pyodide.globals.get("getFew");
+                codes = favs(depth);
+                if (codes[(codes.length - 1)] == '000000'){
+                    document.getElementById('errorMessages').innerText = 'All results shown'
+                    codes.splice((codes.length - 1), 1);
+                } else if(codes[(codes.length - 1)] == '000001'){
+                    document.getElementById('moreFavs').hidden = true;
+                    codes.splice((codes.length - 1), 1);
+                }
+                restart();
+            }
+
+            async function getNames(){
+                let names = await pyodide.globals.get("getNames");
+                nameList = names(codes);
+            }
+
+            async function getDesc(){
+                let descs = await pyodide.globals.get("getDesc");
+                descList = descs(codes);
+            }
+
+            async function getLoc(){
+                let locs = await pyodide.globals.get('getLoc');
+                locList = locs(codes);
+            }
+
+            async function getDate(){
+                let dates = await pyodide.globals.get('getDate');
+                dateList = dates(codes);
+            }
+
+            async function searchResult(incDepth){
+                depth += incDepth;
+                document.getElementById('more').hidden = true;
+                document.getElementById('errorMessages').innerText = ''
+                let find = await pyodide.globals.get('findNote');
+                let query = document.getElementById('bar').value;
+                codes = find(1,query,[],depth);
+                if (codes[(codes.length - 1)] == '000000'){
+                    document.getElementById('errorMessages').innerText = 'All results shown'
+                    codes.splice((codes.length - 1), 1);
+                } else if(codes[(codes.length - 1)] == '000001'){
+                    document.getElementById('more').hidden = false;
+                    codes.splice((codes.length - 1), 1);
+                }
+                displayList();
+            }
+
+            async function saveNew(){
+                let date = '01262006'<!--document.getElementById('dateInput').value;-->
+                let name = document.getElementById('nameInput').value;
+                let loc = document.getElementById('locInput').value;
+                let desc = document.getElementById('descInput').value;
+                let store = pyodide.globals.get('saveNote');
+                store(date, name, loc, desc);
+                storeAll()
+                getFavs();
+            }
+
+            async function storeAll() {
+                let getCodes = await pyodide.globals.get('getCodes');
+                codes = await getCodes();
+                getNames()
+                getDesc()
+                getDate()
+                getLoc()
+                let favList = await pyodide.global.get('favLst');
+                comFavList = favList();
+                let nameLen = await pyodide.globals.get('getNameLen');
+                nameLenList = nameLen(codes);
+                await saveData('codes', codes);
+                await saveData('names', nameList);
+                await saveData('nameLen', nameLenList);
+                await saveData('locs', locList);
+                await saveData('desc', descList);
+                await saveData('dates', dateList);
+                await saveData('favs', comFavList)
+            }
+
+            async function recAll() {
+                let save = pyodide.globals.get('recieveData');
+                codeRecall = loadData('codes');
+                nameRecall = loadData('names');
+                namelenRecall = loadData('nameLen')
+                locRecall = loadData('locs');
+                descRecall = loadData('desc');
+                dateRecall = loadData('dates');
+                favRecall = loadDate('favs');
+                save(codeRecall, descRecall, dateRecall, locRecall, nameRecall, namelenRecall, favRecall);
+            }
+
+            initialize();
+        </script>
+    </body>
+</html>
